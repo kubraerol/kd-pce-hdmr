@@ -1,0 +1,350 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{2pt}
+\graphicspath{{figures/}}
+
+\title{\vspace{-1.2cm}Distilling a Black-Box Model into a Polynomial Chaos Expansion:\\
+\large A First Study on Fidelity and Explanations}
+\author{Hatice K\"ubra Erol\\\small MSc candidate assignment --- T\"UB\.ITAK 1001, Istanbul Technical University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\begin{abstract}\noindent
+This report studies a simple idea: train an interpretable model (the \emph{student}) to copy the
+predictions of an accurate black-box model (the \emph{teacher}), and then read the student's
+explanation. The main student is a Polynomial Chaos Expansion (PCE), a sum of polynomial terms
+whose coefficients directly give the importance of each feature (Sobol' indices). An Explainable
+Boosting Machine (EBM) is used as a second student. Part~A reviews the related literature. In
+Part~B the teacher is an XGBoost model, trained on two public datasets with 10 and 561 features.
+Both students make the same decision as the teacher on 92--96\% of the test points. However, when
+some features are strongly correlated, the PCE student trained only on the data gives a
+different importance ranking from the teacher. Adding teacher-labelled points with
+independently mixed features to the training set improved this in both of our datasets. These
+results come from one random seed and two datasets, so they should be read as first
+observations. Code: \url{https://github.com/kubraerol/kd-pce-hdmr}.
+\end{abstract}
+
+\section*{Introduction}
+Models such as gradient-boosted trees are accurate on tabular data, but it is hard to see why
+they make a decision. One way to get an explanation is \emph{knowledge distillation}: we train a
+simpler model to imitate the black box, and then we look inside the simpler model. This only
+helps if the simple model can be read easily. A Polynomial Chaos Expansion (PCE) is a good
+candidate, because it is a sum of polynomial terms and the importance of each feature can be
+computed directly from its coefficients. This report asks two questions: (1)~How well can a PCE
+student copy the teacher? (2)~Does the student's explanation agree with explanations of the
+teacher itself?
+
+%=====================================================================
+\section*{Part A --- Literature review}
+%=====================================================================
+
+The review covers 15 peer-reviewed works in four topics: knowledge distillation, PCE and HDMR,
+sensitivity analysis, and the evaluation of explanations. Five of them are from 2022--2026.
+They are summarised in Table~\ref{tab:lit}.
+
+\paragraph{A1. Knowledge distillation.}
+In knowledge distillation a small \emph{student} model is trained to reproduce the outputs of a
+large \emph{teacher} model. Bucilu{\v{a}} et al.~\cite{bucilua2006model} used this idea to
+compress a large ensemble into a small network. They noticed that the student needs many
+training points, so they created extra synthetic points and let the teacher label them. Gou et
+al.~\cite{gou2021knowledge} survey the large body of later work; there the main goal is a
+smaller and faster model, and the student is usually again a neural network. Distillation can
+also be used for interpretability. Lou et al.~\cite{lou2013accurate} proposed GA$^2$M (now
+available as the Explainable Boosting Machine, EBM), which learns one curve per feature plus a
+few pairwise interactions and is both accurate and readable. Tan et al.~\cite{tan2018distill}
+distilled black-box models into such models to check what the black boxes had learned. In these
+works the student is evaluated by how well it copies the teacher's predictions.
+
+\paragraph{A2. PCE and HDMR.}
+The High-Dimensional Model Representation (HDMR) writes a function of several inputs as a sum of
+parts: a constant, one part for each single input, one part for each pair of inputs, and so on.
+Rabitz and Ali{\c{s}}~\cite{rabitz1999general} observed that in many practical problems the
+parts with one or two inputs are enough. A Polynomial Chaos Expansion (PCE) writes each of these
+parts with orthonormal polynomials. Sudret~\cite{sudret2008global} showed that, because the
+polynomials are orthonormal, the variance of a PCE is simply the sum of its squared coefficients.
+Blatman and Sudret~\cite{blatman2011adaptive} proposed a \emph{sparse} PCE, which keeps only the
+most useful terms; this is the method we use for our student.
+
+\paragraph{A3. Sensitivity analysis and explanations.}
+Sobol'~\cite{sobol2001global} defined variance-based sensitivity indices. The first-order index
+$S_j$ is the share of the output variance caused by feature $j$ alone; the total index $S_{T,j}$
+also includes its interactions with other features. These indices assume that the features are
+independent. For a general model they are estimated by Monte Carlo simulation, for example with
+the estimators of Saltelli et al.~\cite{saltelli2010variance}; for a PCE they can be read from
+the coefficients~\cite{sudret2008global}. A widely used post-hoc explainer is SHAP; for tree
+models, Lundberg et al.~\cite{lundberg2020local} compute it exactly (TreeSHAP). Using HDMR to
+explain machine-learning models is also an active topic in remote sensing: Saadati and
+Ta{\c{s}}k{\i}n~\cite{saadati2024sensitivity} explained a CNN with an HDMR-based sensitivity
+method, and Ta{\c{s}}k{\i}n~\cite{taskin2026trust} proposed a trust-aware distillation method
+that gives explanations only where the simple surrogate is faithful to the black box. This last
+work is the closest to the present project.
+
+\paragraph{A4. Evaluating explanations.}
+Nauta et al.~\cite{nauta2023anecdotal} found that about one third of XAI papers evaluate their
+explanations only with examples, and they list properties that can be measured, such as
+correctness (fidelity to the model) and consistency. Krishna et al.~\cite{krishna2024disagreement}
+showed that different explainers often disagree on which features matter most, and they measure
+agreement, for example by how many top-$k$ features two explanations share. Molnar et
+al.~\cite{molnar2022pitfalls} describe common mistakes in interpreting models; one of them is
+that, when features are correlated, changing one feature at a time creates unrealistic points,
+and explanations based on such points can be misleading.
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{Summary of the reviewed studies.}
+\label{tab:lit}
+\begin{tabularx}{\textwidth}{@{}l l X X@{}}
+\toprule
+Study & Topic & Main idea & Link to this project \\
+\midrule
+Bucilu{\v{a}} et al.\ 2006 \cite{bucilua2006model} & distillation & small model copies an ensemble; synthetic points labelled by the teacher & origin of our ``aug'' training set \\
+Gou et al.\ 2021 \cite{gou2021knowledge} & distillation (survey) & distillation for smaller, faster models & we use it for interpretability instead \\
+Lou et al.\ 2013 \cite{lou2013accurate} & interpretable models & GA$^2$M / EBM: one curve per feature plus a few pairs & our second student \\
+Tan et al.\ 2018 \cite{tan2018distill} & distillation & distil black boxes into GA$^2$M to inspect them & same idea with a different student \\
+Rabitz \& Ali{\c{s}} 1999 \cite{rabitz1999general} & HDMR & function = sum of parts with one, two, \dots\ inputs & structure of our PCE student \\
+Sudret 2008 \cite{sudret2008global} & PCE & Sobol' indices from PCE coefficients & why we chose PCE \\
+Blatman \& Sudret 2011 \cite{blatman2011adaptive} & PCE & sparse PCE: keep only useful terms & how we fit the PCE \\
+Sobol' 2001 \cite{sobol2001global} & sensitivity analysis & variance-based indices $S_j$, $S_{T,j}$ & our measure of importance \\
+Saltelli et al.\ 2010 \cite{saltelli2010variance} & sensitivity analysis & Monte Carlo estimators of Sobol' indices & teacher's own Sobol' indices \\
+Lundberg et al.\ 2020 \cite{lundberg2020local} & post-hoc XAI & exact SHAP values for tree models & post-hoc explainer of the teacher \\
+Saadati \& Ta{\c{s}}k{\i}n 2024 \cite{saadati2024sensitivity} & XAI & HDMR-based sensitivity explains a CNN & HDMR used to explain a model \\
+Ta{\c{s}}k{\i}n 2026 \cite{taskin2026trust} & distillation & trust-aware distillation; explain only where faithful & closest related work \\
+Molnar et al.\ 2022 \cite{molnar2022pitfalls} & XAI pitfalls & correlated features can mislead explanations & explains our main observation \\
+Nauta et al.\ 2023 \cite{nauta2023anecdotal} & evaluating XAI & explanations should be measured, not only shown & why we measure agreement \\
+Krishna et al.\ 2024 \cite{krishna2024disagreement} & evaluating XAI & explainers often disagree; top-$k$ agreement & our agreement measure \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Two research problems.}
+\emph{(1) Can we trust the explanation of a student that copies the teacher well?} In the
+distillation literature a student is judged mainly by how well it copies the teacher's
+predictions~\cite{tan2018distill,gou2021knowledge}. But the Sobol' indices of a PCE are defined
+for independent features~\cite{sobol2001global,sudret2008global}, while real features are often
+correlated, and correlation can make explanations misleading~\cite{molnar2022pitfalls}. It is
+therefore an open question when good prediction fidelity also means a correct explanation, and
+how this can be checked in practice.
+
+\emph{(2) How simple can a PCE student be?} A PCE with few terms is easy to read, but it may copy
+the teacher poorly; a PCE with hundreds of terms copies well but is hard to read. Sparse PCE
+chooses the number of terms by prediction error~\cite{blatman2011adaptive}, not by readability.
+How to choose a student that is both readable and faithful enough is a practical question that
+this report studies on two datasets.
+
+%=====================================================================
+\section*{Part B --- Implementation and experiments}
+%=====================================================================
+
+\subsection*{B1. Datasets}
+\textbf{MAGIC Gamma Telescope}~\cite{bock2004methods,uci_magic} has 19{,}020 samples and 10
+continuous features that describe the shape of light traces in telescope images. The task is to
+separate gamma rays from background events (hadrons). We use a random 60/20/20
+train/validation/test split that keeps the class ratio. Some features measure almost the same
+thing: for example \texttt{fConc} and \texttt{fConc1} have a correlation of $0.99$.
+
+\textbf{UCI HAR}~\cite{anguita2013public,uci_har} has 561 features computed from the
+accelerometer and gyroscope of a smartphone worn at the waist by 30 people. We use the two
+activities STANDING and SITTING (3{,}683 samples). They are the hardest pair to separate,
+because in both the person is not moving. Many features are copies or near-copies of each other
+(172 pairs with correlation above $0.99$). We split the data \emph{by person}: the 9 official test
+subjects form the test set, and the other 21 people are divided into training and validation, so
+no person appears in both training and test data.
+
+We first tried the Musk~v2 dataset (166 features). When it was split so that the same molecule
+did not appear in both training and test data, the teacher was no better than chance (test AUC
+$0.51$), so there was nothing useful to distil, and we used HAR instead.
+
+\subsection*{B2. Method}
+\textbf{Teacher.} An XGBoost classifier (tree depth~6, learning rate $0.03$). Training stops when
+the validation error no longer improves (713 trees on MAGIC, 165 on HAR). The trained teacher is
+saved and not changed afterwards. Its accuracy on the test data is 87.7\% on MAGIC and 89.1\% on
+HAR. The students learn the teacher's raw score before it is turned into a probability (the
+\emph{logit} $t(x)$); a logit near 0 means that the teacher is unsure.
+
+\textbf{Student 1: sparse PCE.} Each feature is first rescaled by its rank to the interval
+$[-1,1]$, where Legendre polynomials are the standard orthonormal polynomials. The model is a sum
+of terms; each term is a product of Legendre polynomials of one feature or of two features. We
+fit it with the sparse method of Blatman and Sudret~\cite{blatman2011adaptive}: an algorithm
+(least-angle regression) adds the terms one by one, starting with the most useful, and the
+number of terms is chosen by the leave-one-out error, which measures how well the model predicts
+points it was not fitted on. The maximum polynomial degree is chosen in the same way. On HAR,
+testing all pairs of 561 features is not possible, so pair terms are only allowed among the 20
+most important features. The importance of each feature is then read from the coefficients
+$c_\alpha$:
+\[
+\Var[f]=\sum_{\alpha\neq0}c_\alpha^2,\qquad
+S_{T,j}=\frac{\text{sum of }c_\alpha^2\text{ over the terms that contain feature }j}{\Var[f]}.
+\]
+To check the code, unit tests confirm that it recovers known Sobol' indices on test functions
+whose answer is known (for example the Ishigami function).
+
+\textbf{Student 2: EBM}~\cite{lou2013accurate}. EBM learns one curve per feature plus up to 10
+pairwise interactions, so it has the same structure as an HDMR with one- and two-feature parts.
+Its curves are step functions rather than polynomials. We use the share of the variance of each
+term as the importance of a feature.
+
+\textbf{Two training sets for the students.} \emph{data}: the training points, labelled with the
+teacher's logit. \emph{aug}: the same points plus the same number of synthetic points. In a
+synthetic point every feature is drawn independently from its own column of the training data,
+and the teacher gives the label, following the idea of Bucilu{\v{a}} et
+al.~\cite{bucilua2006model}. We added these points because Sobol' indices are defined for
+independent features, so we wanted the student to see such points as well. This gives four
+students: PCE-data, PCE-aug, EBM-data and EBM-aug.
+
+\textbf{What we measure.} (a)~\emph{Fidelity}: the share of points where the student makes the
+same decision as the teacher (\emph{agreement}), and $R^2$ between the student's and the
+teacher's logits. We measure it on the test set and on \emph{mixed points}, which are test points
+whose features have been mixed independently (like a very tall person with very small shoes).
+(b)~\emph{Simplicity}: the number of terms. (c)~\emph{Explanations}: the PCE's total Sobol'
+indices and the EBM's variance shares are compared with two explanations of the teacher: its
+own Sobol' indices, estimated by Monte Carlo simulation~\cite{saltelli2010variance}, and its mean
+absolute SHAP value (TreeSHAP~\cite{lundberg2020local}). As a simple agreement measure we count
+how many of the top-$k$ features two explanations share~\cite{krishna2024disagreement}, with
+$k=3$ for MAGIC and $k=10$ for HAR.
+
+\subsection*{B3. Results}
+\begin{table}[t]
+\centering\scriptsize
+\caption{Fidelity to the teacher (test data and mixed points) and accuracy on the true labels.
+Agr.: share of points where the student makes the same decision as the teacher.}
+\label{tab:fid}
+\input{tables/fidelity.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{tradeoff.pdf}
+\caption{Simplicity vs.\ fidelity. Lines: PCE using its first $k$ terms (dots: size chosen by the
+leave-one-out error); squares: EBM with $0,5,10,20(,45)$ pairs. Top: agreement on test data;
+bottom: agreement on mixed points.}
+\label{fig:tradeoff}
+\end{figure}
+
+\paragraph{(a) Fidelity.}
+On the test data all four students copy the teacher well (Table~\ref{tab:fid}): they make the
+same decision on 92.5--95.9\% of the points, and $R^2$ on the logit is between $0.86$ and $0.95$.
+Their accuracy on the true labels is close to the teacher's; on HAR it is even slightly higher
+(e.g.\ PCE-data 91.4\% vs.\ 89.1\%). On the mixed points the results are different. The students
+trained only on the data agree with the teacher on 73--77\% of the mixed points on MAGIC and on
+49--72\% on HAR; PCE-data on HAR is at chance level. The students trained on the aug set agree on
+83--94\% of the mixed points, while their agreement on the test data stays almost the same.
+
+\paragraph{(b) Simplicity vs.\ fidelity.}
+Fig.~\ref{fig:tradeoff} shows how agreement grows with the number of terms. On MAGIC, a PCE with
+only one-feature terms reaches about 91\% agreement; pair terms are needed to go further, and
+about 90--250 terms are needed for 95\%. EBM reaches 95.8\% with 20 terms (10 curves and 10
+pairs), but each EBM term is a whole curve, while each PCE term is a single coefficient, so the
+two term counts are not directly comparable. On HAR a single term of PCE-data already gives 87\% agreement and
+the curve is almost flat after about 10 terms. The bottom row shows an effect that is not
+visible on the test data: for PCE-data on HAR, more terms give \emph{lower} agreement on the
+mixed points (0.77 with one term, 0.49 with 266 terms).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{importance.pdf}
+\caption{Normalised importance of the most important features. Teacher: Monte Carlo total Sobol'
+indices and mean $|$SHAP$|$; PCE: total Sobol' indices from the coefficients; EBM: variance
+share. A few features that PCE-data ranks highly are also shown.}
+\label{fig:imp}
+\end{figure}
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{How many of the top-$k$ features two explanations share ($k=3$ for MAGIC, $k=10$ for HAR).}
+\label{tab:agree}
+\input{tables/agreement.tex}
+\end{table}
+
+\paragraph{(c) Do the explanations agree?}
+On MAGIC (Fig.~\ref{fig:imp}, Table~\ref{tab:agree}) the teacher's Sobol' indices and SHAP name
+the same three most important features (\texttt{fAlpha}, \texttt{fWidth}, \texttt{fSize}).
+PCE-aug, EBM-data and EBM-aug find the same three. PCE-data shares only one of them: it ranks
+the correlated pair \texttt{fConc} and \texttt{fConc1} at the top. The two students agree with
+each other on 3 of 3 features in the aug versions, but only on 1 of 3 in the data versions.
+
+On HAR the teacher's two explanations share all of their top-10 features; the most important are
+gravity features such as \texttt{tGravityAcc-max()-Y}, which describe how the phone is tilted.
+PCE-aug and EBM-aug share 8 of these 10 features, EBM-data 6, and PCE-data only 2. The top two
+features of PCE-data (\texttt{tBodyAccMag-arCoeff()4} and \texttt{tGravityAccMag-arCoeff()4})
+are exact copies of each other, and each gets a total Sobol' index of $0.50$.
+
+\paragraph{Why can good predictions come with a wrong explanation?}
+A small example shows the idea. Suppose two features are always equal in the data, $x_1=x_2$, and
+the teacher uses only $x_1$. A student can learn $f=101\,x_1-100\,x_2$. On the data this equals
+$x_1$, so the student copies the teacher perfectly. But Sobol' indices are computed as if $x_1$
+and $x_2$ could change independently, and then the two large terms no longer cancel: the
+student's indices say that both features are very important. Training only on real data cannot
+prevent this, because the data contain no points where $x_1\neq x_2$. The synthetic points of the
+aug set contain such points. We think that something similar happened with \texttt{fConc} and
+\texttt{fConc1} on MAGIC and with the duplicated features on HAR, which would also explain the
+low agreement of the data students on the mixed points.
+
+\subsection*{B4. Where the students have difficulties}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{failures.pdf}
+\caption{Left and middle: teacher vs.\ student logits on test data and on mixed points (PCE-data
+on HAR is entirely off scale). Right: agreement grouped by the teacher's confidence $|t(x)|$.}
+\label{fig:fail}
+\end{figure}
+
+\emph{(i) Near the decision boundary.} All students disagree with the teacher mostly where the
+teacher itself is unsure (Fig.~\ref{fig:fail}, right). When $|t(x)|<1$, agreement is only
+60--75\%; when $|t(x)|>4$, it is above 99\%. Near the boundary a small error of the student is
+enough to change the decision.
+
+\emph{(ii) Correlated and duplicated features.} As shown in (c), a student trained only on the
+data can give a misleading importance ranking when features are strongly correlated. The aug
+set helped in our experiments, but it does not decide which of two copies of a feature should
+get the importance: on HAR, PCE-aug gives part of the importance of
+\texttt{tGravityAcc-mean()-Y} to \texttt{angle(Y,gravityMean)}, which carries the same information (rank correlation $-1.0$ in the training data).
+
+\emph{(iii) Many features.} With 561 features the PCE needs a shortcut (the top-20 rule) to look
+for pair terms, and its Sobol' indices from the coefficients differ by up to $0.12$ from
+Monte Carlo estimates of the same indices, compared with $0.016$ on MAGIC.
+
+\subsection*{B5. Limitations}
+All results come from a single random seed and two datasets, so we do not know how much they
+would change with other seeds or other data. The mixed points are artificial, and the teacher's
+behaviour on them is not checked against real data. The teacher's Sobol' indices are Monte Carlo
+estimates and contain some sampling error. Finally, the number of terms is only a rough measure
+of how easy a model is to read.
+
+\paragraph{Conclusion.}
+A PCE student copied the XGBoost teacher well on both datasets, and its feature importances
+could be read directly from its coefficients. Good agreement on the test data, however, did not
+always mean a correct explanation: with strongly correlated features, the PCE student trained
+only on the data ranked the features differently from the teacher. In our experiments, adding
+teacher-labelled synthetic points with independently mixed features made the explanations agree
+much better. Checking whether this holds more generally, and how to choose a student that is both
+simple and faithful, are natural next steps.
+
+\section*{Reproducibility}
+All results are produced by \texttt{scripts/run\_experiments.py} and \texttt{scripts/make\_figures.py}
+(seed 0) in the repository; the full run takes about 15 minutes on a laptop CPU.
+
+\section*{Use of AI tools}
+% to be completed by the author
+I used Claude (Anthropic) as an assistant to explain the background (PCE, HDMR, Sobol' indices),
+to write and debug the experiment code, to search for literature and check the DOIs, and to draft
+the text of this report. I checked the results and revised the text, and I take responsibility
+for its content.
+
+\bibliographystyle{unsrtnat}
+{\small\bibliography{references}}
+\end{document}

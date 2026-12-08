@@ -1,0 +1,19 @@
+\begin{tabular}{llrrrrrr}
+\toprule
+ & & & \multicolumn{2}{c}{test data} & mixed points & \multicolumn{2}{c}{true labels} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-6}\cmidrule(lr){7-8}
+Data & Model & \#terms & Agr. & $R^2$ & Agr. & Acc. & AUC \\
+\midrule
+MAGIC & Teacher (XGBoost, 713 trees) & -- & -- & -- & -- & 0.877 & 0.932 \\
+ & PCE-data & 245 & 0.953 & 0.940 & 0.730 & 0.871 & 0.930 \\
+ & PCE-aug & 400 & 0.959 & 0.952 & 0.935 & 0.874 & 0.930 \\
+ & EBM-data & 20 & 0.958 & 0.950 & 0.765 & 0.870 & 0.921 \\
+ & EBM-aug & 20 & 0.954 & 0.933 & 0.902 & 0.873 & 0.925 \\
+\midrule
+HAR & Teacher (XGBoost, 165 trees) & -- & -- & -- & -- & 0.891 & 0.969 \\
+ & PCE-data & 266 & 0.939 & 0.856 & 0.489 & 0.914 & 0.980 \\
+ & PCE-aug & 370 & 0.939 & 0.925 & 0.854 & 0.906 & 0.983 \\
+ & EBM-data & 571 & 0.925 & 0.883 & 0.716 & 0.923 & 0.980 \\
+ & EBM-aug & 571 & 0.930 & 0.906 & 0.834 & 0.908 & 0.974 \\
+\bottomrule
+\end{tabular}
