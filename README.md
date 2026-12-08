@@ -1,8 +1,5 @@
 # Knowledge distillation into analytically decomposable students (PCE–HDMR)
 
-Code for the MSc candidate assignment *"Knowledge Distillation into Analytically
-Decomposable Students: Explainable AI via Polynomial Chaos Expansion and HDMR"*
-(TÜBİTAK 1001, ITU).
 
 A frozen black-box **teacher** (XGBoost) is distilled into two transparent
 **students**, and their explanations are compared with each other and with a
