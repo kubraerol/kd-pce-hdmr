@@ -111,5 +111,5 @@ features (MAGIC `fConc`/`fConc1`, HAR's duplicated features), the students
 trained on data alone agree less with the teacher on mixed points, and the
 PCE-data student ranks the features differently from the teacher. In these two
 experiments (one random seed), adding teacher-labelled mixed points to the
-training set ("aug") made the explanations agree much better. See
-`report/main.tex` for details and limitations.
+training set ("aug") made the explanations agree much better. The details
+and limitations are discussed in the accompanying report.
